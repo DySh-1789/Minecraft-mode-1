@@ -60,7 +60,7 @@ uniform int u_SolaceUseSkyFog;
 
 out vec4 fragColor;
 
-float sampleSolaceShadow(vec3 worldRelPos, float ndotl, float isFoliage) {
+float sampleSolaceShadow(vec3 worldRelPos, vec3 surfaceNormal, float ndotl, float isFoliage) {
     if (u_SolaceShadowEnabled == 0 || u_SolaceShadowVisibility <= 0.001 || u_SolaceShadowStrength <= 0.001) {
         return 1.0;
     }
@@ -71,7 +71,17 @@ float sampleSolaceShadow(vec3 worldRelPos, float ndotl, float isFoliage) {
         return 1.0;
     }
 
-    vec4 shadowClip = u_SolaceShadowMatrix * vec4(worldRelPos, 1.0);
+    float cosTheta = clamp(ndotl, 0.0, 1.0);
+    float slope = 1.0 - cosTheta;
+    float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+    float texelSize = (2.0 * u_SolaceShadowDistance) / max(u_SolaceShadowMapSize, 1.0);
+
+    // Offset receiver along geometric surface normal before projection to eliminate grazing-angle self-shadowing
+    // and diagonal acne stripes without detaching contact shadows.
+    float normalOffset = texelSize * mix(0.70, 1.35, sinTheta) * (1.0 - isFoliage * 0.85);
+    vec3 biasedPos = worldRelPos + surfaceNormal * normalOffset;
+
+    vec4 shadowClip = u_SolaceShadowMatrix * vec4(biasedPos, 1.0);
     // Orthographic shadow matrix always produces w == 1.0.
     vec3 proj = shadowClip.xyz * 0.5 + 0.5;
 
@@ -81,9 +91,8 @@ float sampleSolaceShadow(vec3 worldRelPos, float ndotl, float isFoliage) {
         return 1.0;
     }
 
-    float slope = 1.0 - max(ndotl, 0.0);
     float depthRange = max(u_SolaceShadowDistance * 2.5, 160.0);
-    float worldBias = mix(0.06, 0.18, slope) + isFoliage * 0.08;
+    float worldBias = texelSize * mix(0.35, 0.90, slope) + isFoliage * (texelSize * 0.80 + 0.05);
     float bias = worldBias / (2.0 * depthRange);
     float compareDepth = proj.z - bias;
 
@@ -91,7 +100,7 @@ float sampleSolaceShadow(vec3 worldRelPos, float ndotl, float isFoliage) {
     if (u_SolaceShadowFilterMode == 0) {
         lit = texture(u_SolaceShadowMap, vec3(proj.xy, compareDepth));
     } else {
-        vec2 texel = vec2(1.0 / u_SolaceShadowMapSize);
+        vec2 texel = vec2(1.0 / max(u_SolaceShadowMapSize, 1.0));
         float sum = 0.0;
         for (int y = -1; y <= 1; y++) {
             for (int x = -1; x <= 1; x++) {
@@ -142,6 +151,7 @@ void main() {
     // Compute derivatives in uniform control flow BEFORE any conditional discard (GLSL 3.30 §8.8).
     vec3 dpdx = dFdx(v_WorldRelPos);
     vec3 dpdy = dFdy(v_WorldRelPos);
+    float pixelFootprint = max(length(dpdx.xz), length(dpdy.xz));
     vec3 rawNormal = cross(dpdx, dpdy);
     float normalLen2 = dot(rawNormal, rawNormal);
     vec3 N = (normalLen2 > 1e-10) ? rawNormal * inversesqrt(normalLen2) : vec3(0.0, 1.0, 0.0);
@@ -182,7 +192,9 @@ void main() {
     if (waterActive) {
         vec2 worldXZ = v_WorldRelPos.xz + u_SolaceCameraMod.xz;
         float waveAmp = max(0.0, u_SolaceWaterWaveStrength);
-        vec3 rippleN = (waveAmp > 0.001) ? solaceWaterNormal(worldXZ, u_SolaceTime, waveAmp) : vec3(0.0, 1.0, 0.0);
+        vec3 rippleN = (waveAmp > 0.001)
+            ? solaceWaterNormal(worldXZ, u_SolaceTime, waveAmp, fragDist, pixelFootprint)
+            : vec3(0.0, 1.0, 0.0);
 
         vec3 V = solaceSafeNormalize(-v_WorldRelPos);
         float skyMask = smoothstep(0.08, 0.78, skyLight);
@@ -190,7 +202,7 @@ void main() {
         vec3 waterBaseLin = pow(max(albedo, vec3(1e-5)), vec3(2.2)) * vec3(0.76, 0.92, 1.04);
         float distTint = smoothstep(4.0, 48.0, fragDist);
         vec3 deepWaterLin = mix(vec3(0.015, 0.055, 0.11), vec3(0.05, 0.18, 0.28), u_SolaceDayFactor);
-        vec3 bodyLin = mix(waterBaseLin * mix(0.45, 1.15, max(skyLight, blockLight)), deepWaterLin, distTint * 0.55);
+        vec3 bodyLin = mix(waterBaseLin * mix(0.45, 1.08, max(skyLight, blockLight)), deepWaterLin, distTint * 0.55);
 
         // Subtle warm block light shimmer inside water near torches/glowstone.
         float blCurve = (blockLight > 0.0) ? pow(blockLight, 1.85) : 0.0;
@@ -215,8 +227,8 @@ void main() {
             float ndotv = max(dot(Nw, V), 0.0);
             float fresnel = 0.04 + 0.96 * pow(max(1.0 - ndotv, 1e-4), 4.2);
 
-            float ndotl = dot(Nw, u_SolaceLightDir);
-            float shadowTerm = (skyMask > 0.01) ? sampleSolaceShadow(v_WorldRelPos, ndotl, 0.0) : 1.0;
+            float ndotl = dot(N, u_SolaceLightDir);
+            float shadowTerm = (skyMask > 0.01) ? sampleSolaceShadow(v_WorldRelPos, N, ndotl, 0.0) : 1.0;
 
             vec3 reflDir = reflect(-V, Nw);
             reflDir.y = max(reflDir.y, 0.03);
@@ -233,14 +245,17 @@ void main() {
 
             waterLin = mix(bodyLin, skyReflLin, clamp(fresnel * (0.28 + 0.62 * skyMask), 0.0, 0.88));
 
-            // Crisp sun/moon specular glint.
+            // Crisp sun/moon specular glint softened at far distance to prevent shimmering pixels.
             vec3 H = solaceSafeNormalize(u_SolaceLightDir + V);
-            float spec = pow(max(dot(Nw, H), 1e-4), 140.0) * shadowTerm * u_SolaceShadowVisibility * skyMask;
-            waterLin += u_SolaceLightColor * spec * 2.2;
+            float specDist = clamp(max(smoothstep(20.0, 110.0, fragDist), smoothstep(0.18, 0.85, pixelFootprint)), 0.0, 1.0);
+            float specExp = mix(140.0, 32.0, specDist);
+            float specFade = mix(1.0, 0.28, specDist);
+            float spec = pow(max(dot(Nw, H), 1e-4), specExp) * shadowTerm * u_SolaceShadowVisibility * skyMask;
+            waterLin += u_SolaceLightColor * spec * (1.85 * specFade);
             outAlpha = clamp(mix(0.46, 0.90, clamp(fresnel * 0.85 + distTint * 0.35, 0.0, 1.0)), 0.42, 0.92);
         }
 
-        vec3 mapped = (u_SolaceToneMappingMode == 1) ? solaceAcesFilmic(waterLin * 1.15) : clamp(waterLin, 0.0, 1.0);
+        vec3 mapped = (u_SolaceToneMappingMode == 1) ? solaceAcesFilmic(waterLin * 1.04) : clamp(waterLin, 0.0, 1.0);
         mapped = solaceApplySaturation(mapped, u_SolaceSaturation);
         vec3 srgb = pow(max(mapped, vec3(1e-5)), vec3(1.0 / 2.2));
 
@@ -270,19 +285,21 @@ void main() {
 
         float shadowTerm = 1.0;
         if (skyMask > 0.01) {
-            shadowTerm = sampleSolaceShadow(v_WorldRelPos, ndotl, isFoliage);
+            shadowTerm = sampleSolaceShadow(v_WorldRelPos, N, ndotl, isFoliage);
         }
 
         float sunDirectFactor = diffuseMask * shadowTerm * u_SolaceShadowVisibility * skyMask;
         float warmthMix = clamp(u_SolaceSunWarmth, 0.0, 1.5);
         vec3 warmSun = mix(vec3(1.0), u_SolaceLightColor, clamp(0.45 + warmthMix * 0.55, 0.0, 1.25));
-        vec3 coolShadow = mix(vec3(0.86, 0.90, 0.98), u_SolaceAmbientColor, clamp(0.45 + u_SolaceShadowStrength * 0.45, 0.0, 1.0));
+        vec3 coolBase = mix(vec3(0.06, 0.09, 0.18), vec3(0.76, 0.82, 0.94), u_SolaceDayFactor);
+        vec3 coolShadow = mix(coolBase, u_SolaceAmbientColor, clamp(0.45 + u_SolaceShadowStrength * 0.45, 0.0, 1.0));
 
-        float shadowDarken = mix(1.0, 1.0 - 0.54 * u_SolaceShadowStrength, skyMask);
-        vec3 directLight = warmSun * (1.28 * u_SolaceDayFactor + 0.55 * (1.0 - u_SolaceDayFactor)) * sunDirectFactor;
-        vec3 ambientFill = coolShadow * (0.38 + 0.62 * shadowDarken) * (0.35 + 0.65 * skyLight);
+        float shadowDarken = mix(1.0, 1.0 - 0.58 * u_SolaceShadowStrength, skyMask);
+        vec3 directLight = warmSun * (1.06 * u_SolaceDayFactor + 0.26 * (1.0 - u_SolaceDayFactor)) * sunDirectFactor;
+        vec3 ambientFill = coolShadow * (0.36 + 0.64 * shadowDarken) * (0.28 + 0.72 * skyLight);
+        float ambientScale = mix(0.62, 0.88, u_SolaceDayFactor);
 
-        vec3 outdoors = albedoLin * (ambientFill * 1.15 + directLight * 0.92);
+        vec3 outdoors = albedoLin * (ambientFill * ambientScale + directLight * 0.86);
         if (skyMask < 0.999) {
             vec3 vanillaLin = pow(max(texColor.rgb * v_Color.rgb, vec3(1e-5)), vec3(2.2));
             vec3 caveBase = vanillaLin * 0.92 + albedoLin * torchColor * torchBoost * 0.62;
@@ -331,7 +348,8 @@ void main() {
         litLin += albedoLin * (isEmissive * 0.42);
     }
 
-    vec3 mappedLin = (u_SolaceToneMappingMode == 1) ? solaceAcesFilmic(litLin * 1.18) : clamp(litLin, 0.0, 1.0);
+    float exposure = (u_SolaceDimension == 1) ? 1.18 : 1.04;
+    vec3 mappedLin = (u_SolaceToneMappingMode == 1) ? solaceAcesFilmic(litLin * exposure) : clamp(litLin, 0.0, 1.0);
     mappedLin = solaceApplySaturation(mappedLin, u_SolaceSaturation);
     vec3 finalSrgb = pow(max(mappedLin, vec3(1e-5)), vec3(1.0 / 2.2));
 

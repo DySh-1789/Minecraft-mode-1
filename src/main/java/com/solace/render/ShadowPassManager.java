@@ -216,7 +216,7 @@ public final class ShadowPassManager {
             GL11.glDisable(GL11.GL_CULL_FACE);
             GL11.glDisable(GL11.GL_SCISSOR_TEST);
             GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(0.5f, 1.0f);
+            GL11.glPolygonOffset(0.75f, 1.5f);
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
 
             CommandList cmdList = RenderDevice.INSTANCE.createCommandList();

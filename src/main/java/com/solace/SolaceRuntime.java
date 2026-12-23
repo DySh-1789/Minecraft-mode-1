@@ -19,12 +19,12 @@ public final class SolaceRuntime {
     private static final long START_NANOS = System.nanoTime();
     private static final float[] NOON_LIGHT = {1.00f, 0.96f, 0.89f};
     private static final float[] SUNSET_LIGHT = {1.00f, 0.56f, 0.28f};
-    private static final float[] MOON_LIGHT = {0.48f, 0.58f, 0.82f};
+    private static final float[] MOON_LIGHT = {0.26f, 0.36f, 0.62f};
     private static final float[] RAIN_LIGHT = {0.66f, 0.72f, 0.80f};
 
-    private static final float[] DAY_AMBIENT = {0.46f, 0.56f, 0.74f};
+    private static final float[] DAY_AMBIENT = {0.42f, 0.52f, 0.70f};
     private static final float[] SUNSET_AMBIENT = {0.42f, 0.36f, 0.52f};
-    private static final float[] NIGHT_AMBIENT = {0.20f, 0.26f, 0.42f};
+    private static final float[] NIGHT_AMBIENT = {0.065f, 0.095f, 0.175f};
     private static final float[] RAIN_AMBIENT = {0.38f, 0.43f, 0.52f};
 
     private static volatile boolean irisDetected = false;
@@ -179,7 +179,7 @@ public final class SolaceRuntime {
         SHADOW_LIGHT_DIR.set(sLx / sLen, sLy / sLen, sLz / sLen);
 
         float horizonFade = smoothstep(0.02f, 0.16f, ly);
-        float nightWeight = mix(0.45f, 1.0f, u.dayFactor);
+        float nightWeight = mix(0.28f, 1.0f, u.dayFactor);
         float weatherFade = 1.0f - u.rainStrength * 0.65f;
         u.shadowVisibility = horizonFade * nightWeight * weatherFade;
 

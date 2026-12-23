@@ -16,7 +16,7 @@ void main() {
 
     vec3 lin = pow(max(srgb, vec3(1e-5)), vec3(2.2));
     float luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
-    float mask = smoothstep(0.72, 1.0, luma);
+    float mask = smoothstep(0.84, 1.0, luma);
 
     // Slightly emphasize warm emissive sources (torches, lava, sunset sun) in linear space.
     // Keep linear energy clamped for RGBA8 additive bloom compositing without gamma-lifting faint halos.

@@ -53,13 +53,17 @@ vec3 solaceApplyWaterWave(vec3 position, vec3 cameraMod, uint materialParams, fl
     if (dimension != 0 || waveStrength <= 0.001 || (materialParams & SOLACE_MAT_WATER_TOP) != SOLACE_MAT_WATER_TOP) {
         return position;
     }
+    float distFade = 1.0 - smoothstep(36.0, 96.0, length(position));
+    if (distFade <= 0.001) {
+        return position;
+    }
     vec3 worldMod = position + cameraMod;
     float localY = fract(worldMod.y);
     // Dampen near exact block-bottom/top Y boundaries so flowing lips and waterlogged tops do not clip/crack.
     float borderDamp = smoothstep(0.0, 0.15, localY) * (1.0 - smoothstep(0.95, 1.0, localY));
     float w = sin(worldMod.x * (12.0 * SOLACE_WRAP_FREQ) + time * 1.60) * cos(worldMod.z * (10.0 * SOLACE_WRAP_FREQ) + time * 1.25) * 0.028;
     w += sin((worldMod.x * 22.0 - worldMod.z * 19.0) * SOLACE_WRAP_FREQ + time * 2.40) * 0.014;
-    return position + vec3(0.0, w * waveStrength * borderDamp, 0.0);
+    return position + vec3(0.0, w * waveStrength * borderDamp * distFade, 0.0);
 }
 
 vec3 solaceAcesFilmic(vec3 x) {
@@ -142,13 +146,27 @@ float solaceFbm3(vec2 p) {
     return v;
 }
 
-vec3 solaceWaterNormal(vec2 xz, float time, float strength) {
+vec3 solaceWaterNormal(vec2 xz, float time, float strength, float fragDist, float pixelFootprint) {
     // Frequencies 0.75, 1.75, 3.50 are exact dyadic rationals whose products with 64.0 are integers (48, 112, 224).
-    vec3 n0 = solacePeriodicValueNoiseDeriv(xz * 0.75 + vec2(time * 0.42, time * 0.25), 48.0);
-    vec3 n1 = solacePeriodicValueNoiseDeriv(xz * 1.75 + vec2(-time * 0.58, time * 0.48), 112.0);
-    vec3 n2 = solacePeriodicValueNoiseDeriv(xz * 3.50 + vec2(time * 0.90, -time * 0.72), 224.0);
+    // Fade each octave smoothly before its Nyquist limit to eliminate distant moire/rainbow aliasing.
+    float w0 = (1.0 - smoothstep(0.32, 0.90, pixelFootprint)) * (1.0 - smoothstep(52.0, 140.0, fragDist));
+    float w1 = (1.0 - smoothstep(0.14, 0.40, pixelFootprint)) * (1.0 - smoothstep(24.0, 72.0, fragDist));
+    float w2 = (1.0 - smoothstep(0.07, 0.20, pixelFootprint)) * (1.0 - smoothstep(14.0, 40.0, fragDist));
 
-    vec2 grad = n0.yz * (0.55 * 0.75) + n1.yz * (0.30 * 1.75) + n2.yz * (0.15 * 3.50);
+    vec2 grad = vec2(0.0);
+    if (w0 > 0.001) {
+        vec3 n0 = solacePeriodicValueNoiseDeriv(xz * 0.75 + vec2(time * 0.42, time * 0.25), 48.0);
+        grad += n0.yz * (0.55 * 0.75 * w0);
+    }
+    if (w1 > 0.001) {
+        vec3 n1 = solacePeriodicValueNoiseDeriv(xz * 1.75 + vec2(-time * 0.58, time * 0.48), 112.0);
+        grad += n1.yz * (0.30 * 1.75 * w1);
+    }
+    if (w2 > 0.001) {
+        vec3 n2 = solacePeriodicValueNoiseDeriv(xz * 3.50 + vec2(time * 0.90, -time * 0.72), 224.0);
+        grad += n2.yz * (0.15 * 3.50 * w2);
+    }
+
     float scale = 0.45 * strength;
     return solaceSafeNormalize(vec3(-grad.x * scale, 1.0, -grad.y * scale));
 }

@@ -184,10 +184,10 @@ public final class PostProcessManager {
                         float dx = sx - 0.5f;
                         float dy = sy - 0.5f;
                         float offscreenFade = 1.0f - smoothstep(0.65f, 1.45f, (float) Math.sqrt(dx * dx + dy * dy));
-                        float elevationBoost = 1.0f - smoothstep(0.15f, 0.80f, Math.max(0.0f, s.lightDir[1])) * 0.45f;
+                        float elevationBoost = 1.0f - smoothstep(0.12f, 0.68f, Math.max(0.0f, s.lightDir[1])) * 0.70f;
                         float weatherFade = 1.0f - s.rainStrength * 0.85f;
-                        float nightScale = 0.40f + 0.60f * s.dayFactor;
-                        rayIntensity = 0.42f * s.godraysStrength * offscreenFade * elevationBoost * weatherFade * nightScale;
+                        float nightScale = 0.25f + 0.75f * s.dayFactor;
+                        rayIntensity = 0.36f * s.godraysStrength * offscreenFade * elevationBoost * weatherFade * nightScale;
                     }
 
                     if (rayIntensity > 0.001f) {

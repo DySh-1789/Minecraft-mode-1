@@ -28,7 +28,7 @@ public class SolaceClient implements ClientModInitializer {
             SolaceRuntime.setIrisDetected(true);
             LOGGER.warn("Iris detected! Solace shaders are automatically disabled to avoid rendering conflicts.");
         } else {
-            LOGGER.info("Solace v0.2.0 initialized (preset={}, shadow={}px, distance={} blocks, water={}, sky={}, bloom={}, godrays={}, fxaa={})",
+            LOGGER.info("Solace v0.2.1 initialized (preset={}, shadow={}px, distance={} blocks, water={}, sky={}, bloom={}, godrays={}, fxaa={})",
                     ConfigManager.get().preset,
                     ConfigManager.get().shadowQuality.resolution,
                     ConfigManager.get().shadowDistance,
