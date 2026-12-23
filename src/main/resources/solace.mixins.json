@@ -9,8 +9,11 @@
     "ShaderLoaderMixin",
     "DefaultShaderInterfaceMixin",
     "BlockRendererMixin",
+    "ChunkMeshBufferBuilderMixin",
+    "DefaultFluidRendererMixin",
+    "FullTQuadMixin",
     "SodiumWorldRendererMixin",
-    "SodiumOptionsGUIMixin"
+    "WorldRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

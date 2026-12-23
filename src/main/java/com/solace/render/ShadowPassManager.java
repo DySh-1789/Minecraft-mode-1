@@ -1,6 +1,5 @@
 package com.solace.render;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.solace.SolaceClient;
 import com.solace.SolaceRuntime;
 import com.solace.config.ConfigManager;
@@ -33,7 +32,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsa
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
-import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.caffeinemc.mods.sodium.client.util.TextureUtil;
 import net.caffeinemc.mods.sodium.mixin.core.render.texture.TextureAtlasAccessor;
 import net.minecraft.client.MinecraftClient;
@@ -57,6 +55,11 @@ import java.util.Collection;
 public final class ShadowPassManager {
     private static final float[] BORDER_WHITE = {1.0f, 1.0f, 1.0f, 1.0f};
     private static final double TEXTURE_SHRINK_BASE = 3.0517578125E-5; // 1.0 / 32768.0 (matches Sodium)
+    private static final double REGION_HALF_X = RenderRegion.REGION_WIDTH * 8.0;
+    private static final double REGION_HALF_Y = RenderRegion.REGION_HEIGHT * 8.0;
+    private static final double REGION_HALF_Z = RenderRegion.REGION_LENGTH * 8.0;
+    private static final double SECTION_HALF = 8.0;
+    private static final double FRUSTUM_PADDING = 2.0;
 
     private static int shadowFbo = 0;
     private static int shadowDepthTex = 0;
@@ -64,7 +67,8 @@ public final class ShadowPassManager {
     private static boolean dirty = true;
 
     private static int dummyDepthTex = 0;
-    private static GlProgram<ShadowShaderInterface> shadowProgram = null;
+    private static GlProgram<ShadowShaderInterface> shadowSolidProgram = null;
+    private static GlProgram<ShadowShaderInterface> shadowCutoutProgram = null;
     private static boolean shaderCompileFailed = false;
     private static boolean renderingShadowPass = false;
 
@@ -75,7 +79,14 @@ public final class ShadowPassManager {
     private static final Vector3d TMP_WORLD_UP = new Vector3d();
     private static final Vector3d TMP_RIGHT = new Vector3d();
     private static final Vector3d TMP_UP = new Vector3d();
+    private static double shadowFracR = 0.0;
+    private static double shadowFracU = 0.0;
+    private static double shadowFracF = 0.0;
+    private static float shadowDepthRange = 160.0f;
+
     private static final int[] SAVED_VIEWPORT = new int[4];
+    private static final ByteBuffer SAVED_COLOR_MASK = ByteBuffer.allocateDirect(4);
+    private static final float[] TEX_SHRINK = new float[2];
 
     private ShadowPassManager() {
     }
@@ -103,9 +114,15 @@ public final class ShadowPassManager {
         SolaceUniformState state = SolaceRuntime.getUniforms();
         SolaceConfig cfg = ConfigManager.get();
 
-        if (!SolaceRuntime.isActive()
-                || state.dimensionType != 0
-                || cfg.shadowQuality == SolaceConfig.ShadowQuality.OFF
+        if (!SolaceRuntime.isActive() || cfg.shadowQuality == SolaceConfig.ShadowQuality.OFF) {
+            state.shadowEnabled = 0;
+            if (shadowFbo != 0 || shadowDepthTex != 0) {
+                deleteFramebuffer();
+            }
+            return;
+        }
+
+        if (state.dimensionType != 0
                 || state.shadowVisibility <= 0.001f
                 || shaderCompileFailed) {
             state.shadowEnabled = 0;
@@ -113,10 +130,10 @@ public final class ShadowPassManager {
         }
 
         int desiredRes = cfg.shadowQuality.resolution;
-        if (dirty || currentResolution != desiredRes || shadowFbo == 0 || shadowDepthTex == 0) {
+        if (currentResolution != desiredRes || shadowFbo == 0 || shadowDepthTex == 0) {
             recreateFramebuffer(desiredRes);
-            dirty = false;
         }
+        dirty = false;
         if (shadowFbo == 0 || shadowDepthTex == 0) {
             state.shadowEnabled = 0;
             return;
@@ -146,20 +163,46 @@ public final class ShadowPassManager {
         }
 
         updateShadowMatrix(camX, camY, camZ, state.shadowDistance, desiredRes, state.shadowMatrix);
+        computeTexCoordShrink();
 
-        float[] texShrink = computeTexCoordShrink();
-        CameraTransform cam = new CameraTransform(camX, camY, camZ);
-        double maxDist = state.shadowDistance + 24.0;
-        double maxDistSq = maxDist * maxDist;
+        int camIntX = (int) camX;
+        int camIntY = (int) camY;
+        int camIntZ = (int) camZ;
+        float camFracX = cameraFractional(camX, camIntX);
+        float camFracY = cameraFractional(camY, camIntY);
+        float camFracZ = cameraFractional(camZ, camIntZ);
+        double limitXY = state.shadowDistance + FRUSTUM_PADDING;
+        double limitZ = shadowDepthRange + FRUSTUM_PADDING;
 
-        // Save relevant GL state before entering the depth pass.
+        // Precompute exact AABB half-extents projected onto the light-space orthonormal axes.
+        double absRx = Math.abs(TMP_RIGHT.x), absRy = Math.abs(TMP_RIGHT.y), absRz = Math.abs(TMP_RIGHT.z);
+        double absUx = Math.abs(TMP_UP.x), absUy = Math.abs(TMP_UP.y), absUz = Math.abs(TMP_UP.z);
+        double absFx = Math.abs(TMP_FORWARD.x), absFy = Math.abs(TMP_FORWARD.y), absFz = Math.abs(TMP_FORWARD.z);
+        double regEr = REGION_HALF_X * absRx + REGION_HALF_Y * absRy + REGION_HALF_Z * absRz;
+        double regEu = REGION_HALF_X * absUx + REGION_HALF_Y * absUy + REGION_HALF_Z * absUz;
+        double regEf = REGION_HALF_X * absFx + REGION_HALF_Y * absFy + REGION_HALF_Z * absFz;
+        double secEr = SECTION_HALF * (absRx + absRy + absRz);
+        double secEu = SECTION_HALF * (absUx + absUy + absUz);
+        double secEf = SECTION_HALF * (absFx + absFy + absFz);
+
+        // Save all GL state mutated by the depth pass so both raw GL and GlStateManager stay consistent.
+        int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, SAVED_VIEWPORT);
         int prevProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        GL13.glActiveTexture(GL13.GL_TEXTURE0);
+        int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
         boolean prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         boolean prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
+        int prevDepthFunc = GL11.glGetInteger(GL11.GL_DEPTH_FUNC);
         boolean prevBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean prevScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
         boolean prevPolyOffset = GL11.glIsEnabled(GL11.GL_POLYGON_OFFSET_FILL);
+        float prevPolyFactor = GL11.glGetFloat(GL11.GL_POLYGON_OFFSET_FACTOR);
+        float prevPolyUnits = GL11.glGetFloat(GL11.GL_POLYGON_OFFSET_UNITS);
+        GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, SAVED_COLOR_MASK);
 
         renderingShadowPass = true;
         try {
@@ -171,28 +214,35 @@ public final class ShadowPassManager {
             GL11.glDepthFunc(GL11.GL_LEQUAL);
             GL11.glDisable(GL11.GL_BLEND);
             GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glDisable(GL11.GL_SCISSOR_TEST);
             GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-            GL11.glPolygonOffset(2.0f, 4.0f);
+            GL11.glPolygonOffset(0.5f, 1.0f);
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
-
-            shadowProgram.bind();
-            ShadowShaderInterface shader = shadowProgram.getInterface();
-            shader.setupCommon(state.shadowMatrix, texShrink[0], texShrink[1], state);
-
-            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-            GlStateManager._bindTexture(TextureUtil.getBlockTextureId());
 
             CommandList cmdList = RenderDevice.INSTANCE.createCommandList();
             DefaultChunkRendererAccessor accessor = (DefaultChunkRendererAccessor) defaultRenderer;
             SharedQuadIndexBuffer sharedIndexBuffer = accessor.solace$getSharedIndexBuffer();
 
-            renderPassRegions(cmdList, accessor, sharedIndexBuffer, shader, regions,
-                    DefaultTerrainRenderPasses.SOLID, false, cam, maxDistSq);
-            renderPassRegions(cmdList, accessor, sharedIndexBuffer, shader, regions,
-                    DefaultTerrainRenderPasses.CUTOUT, true, cam, maxDistSq);
+            // Depth-only SOLID pass (empty fragment shader preserves Early-Z).
+            shadowSolidProgram.bind();
+            ShadowShaderInterface solidShader = shadowSolidProgram.getInterface();
+            solidShader.setupCommon(state.shadowMatrix, TEX_SHRINK[0], TEX_SHRINK[1], state);
+            renderPassRegions(cmdList, accessor, sharedIndexBuffer, solidShader, regions,
+                    DefaultTerrainRenderPasses.SOLID, camX, camY, camZ, camIntX, camIntY, camIntZ,
+                    camFracX, camFracY, camFracZ, limitXY, limitZ, regEr, regEu, regEf, secEr, secEu, secEf);
+            shadowSolidProgram.unbind();
+
+            // Alpha-tested CUTOUT pass with mip LOD bias matching main chunk shader.
+            shadowCutoutProgram.bind();
+            ShadowShaderInterface cutoutShader = shadowCutoutProgram.getInterface();
+            cutoutShader.setupCommon(state.shadowMatrix, TEX_SHRINK[0], TEX_SHRINK[1], state);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, TextureUtil.getBlockTextureId());
+            renderPassRegions(cmdList, accessor, sharedIndexBuffer, cutoutShader, regions,
+                    DefaultTerrainRenderPasses.CUTOUT, camX, camY, camZ, camIntX, camIntY, camIntZ,
+                    camFracX, camFracY, camFracZ, limitXY, limitZ, regEr, regEu, regEf, secEr, secEu, secEf);
+            shadowCutoutProgram.unbind();
 
             cmdList.flush();
-            shadowProgram.unbind();
             state.shadowEnabled = 1;
         } catch (Throwable t) {
             SolaceClient.LOGGER.error("Solace shadow pass failed, disabling shadows for this session", t);
@@ -201,15 +251,24 @@ public final class ShadowPassManager {
         } finally {
             renderingShadowPass = false;
 
-            GL11.glPolygonOffset(0.0f, 0.0f);
-            if (!prevPolyOffset) {
+            GL11.glPolygonOffset(prevPolyFactor, prevPolyUnits);
+            if (prevPolyOffset) {
+                GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+            } else {
                 GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+            }
+            if (prevScissor) {
+                GL11.glEnable(GL11.GL_SCISSOR_TEST);
+            } else {
+                GL11.glDisable(GL11.GL_SCISSOR_TEST);
             }
             if (prevCull) {
                 GL11.glEnable(GL11.GL_CULL_FACE);
             } else {
                 GL11.glDisable(GL11.GL_CULL_FACE);
             }
+            GL11.glDepthFunc(prevDepthFunc);
+            GL11.glDepthMask(prevDepthMask);
             if (prevDepthTest) {
                 GL11.glEnable(GL11.GL_DEPTH_TEST);
             } else {
@@ -220,11 +279,18 @@ public final class ShadowPassManager {
             } else {
                 GL11.glDisable(GL11.GL_BLEND);
             }
-            GL11.glColorMask(true, true, true, true);
-            GlStateManager._activeTexture(prevActiveTex);
+            GL11.glColorMask(
+                    SAVED_COLOR_MASK.get(0) != 0,
+                    SAVED_COLOR_MASK.get(1) != 0,
+                    SAVED_COLOR_MASK.get(2) != 0,
+                    SAVED_COLOR_MASK.get(3) != 0
+            );
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
+            GL13.glActiveTexture(prevActiveTex);
             GL20.glUseProgram(prevProgram);
-
-            MinecraftClient.getInstance().getFramebuffer().beginWrite(false);
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
             GL11.glViewport(SAVED_VIEWPORT[0], SAVED_VIEWPORT[1], SAVED_VIEWPORT[2], SAVED_VIEWPORT[3]);
         }
     }
@@ -236,12 +302,24 @@ public final class ShadowPassManager {
             ShadowShaderInterface shader,
             Collection<RenderRegion> regions,
             TerrainRenderPass pass,
-            boolean alphaTest,
-            CameraTransform cam,
-            double maxDistSq
+            double camX,
+            double camY,
+            double camZ,
+            int camIntX,
+            int camIntY,
+            int camIntZ,
+            float camFracX,
+            float camFracY,
+            float camFracZ,
+            double limitXY,
+            double limitZ,
+            double regEr,
+            double regEu,
+            double regEf,
+            double secEr,
+            double secEu,
+            double secEf
     ) {
-        shader.setAlphaTest(alphaTest);
-
         for (RenderRegion region : regions) {
             RenderRegion.DeviceResources resources = region.getResources();
             if (resources == null) {
@@ -252,22 +330,27 @@ public final class ShadowPassManager {
                 continue;
             }
 
-            if (!isRegionWithinRange(region, cam.x, cam.y, cam.z, maxDistSq)) {
+            if (!isBoxInShadowVolume(
+                    region.getOriginX() + REGION_HALF_X - camX,
+                    region.getOriginY() + REGION_HALF_Y - camY,
+                    region.getOriginZ() + REGION_HALF_Z - camZ,
+                    regEr, regEu, regEf, limitXY, limitZ)) {
                 continue;
             }
 
             drawBatch.clear();
-            fillRegionDrawBatch(drawBatch, region, storage, cam, maxDistSq);
+            int maxElements = fillRegionDrawBatch(
+                    drawBatch, region, storage, camX, camY, camZ, limitXY, limitZ, secEr, secEu, secEf);
             if (drawBatch.isEmpty()) {
                 continue;
             }
 
-            sharedIndexBuffer.ensureCapacity(cmdList, drawBatch.getIndexBufferSize());
-            GlTessellation tessellation = rendererAccessor.solace$prepareTessellation(cmdList, region);
+            sharedIndexBuffer.ensureCapacity(cmdList, maxElements);
+            GlTessellation tessellation = rendererAccessor.solace$prepareTessellation(cmdList, resources);
 
-            float offX = getCameraTranslation(region.getOriginX(), cam.intX, cam.fracX);
-            float offY = getCameraTranslation(region.getOriginY(), cam.intY, cam.fracY);
-            float offZ = getCameraTranslation(region.getOriginZ(), cam.intZ, cam.fracZ);
+            float offX = getCameraTranslation(region.getOriginX(), camIntX, camFracX);
+            float offY = getCameraTranslation(region.getOriginY(), camIntY, camFracY);
+            float offZ = getCameraTranslation(region.getOriginZ(), camIntZ, camFracZ);
             shader.setRegionOffset(offX, offY, offZ);
 
             try (DrawCommandList drawList = cmdList.beginTessellating(tessellation)) {
@@ -276,12 +359,18 @@ public final class ShadowPassManager {
         }
     }
 
-    private static void fillRegionDrawBatch(
+    private static int fillRegionDrawBatch(
             MultiDrawBatch batch,
             RenderRegion region,
             SectionRenderDataStorage storage,
-            CameraTransform cam,
-            double maxDistSq
+            double camX,
+            double camY,
+            double camZ,
+            double limitXY,
+            double limitZ,
+            double secEr,
+            double secEu,
+            double secEf
     ) {
         int baseChunkX = region.getChunkX();
         int baseChunkY = region.getChunkY();
@@ -291,6 +380,7 @@ public final class ShadowPassManager {
         long pBaseVert = batch.pBaseVertex;
         long pElemCount = batch.pElementCount;
         int size = batch.size;
+        int maxElementCount = 0;
 
         for (int sectionIdx = 0; sectionIdx < RenderRegion.REGION_SIZE; sectionIdx++) {
             RenderSection section = region.getSection(sectionIdx);
@@ -301,50 +391,74 @@ public final class ShadowPassManager {
             int secX = baseChunkX + LocalSectionIndex.unpackX(sectionIdx);
             int secY = baseChunkY + LocalSectionIndex.unpackY(sectionIdx);
             int secZ = baseChunkZ + LocalSectionIndex.unpackZ(sectionIdx);
-            double dx = (secX * 16.0 + 8.0) - cam.x;
-            double dz = (secZ * 16.0 + 8.0) - cam.z;
-            double dy = (secY * 16.0 + 8.0) - cam.y;
-            // Generous vertical allowance so tall mountains/trees above or below cast accurate shadows.
-            if (dx * dx + dz * dz > maxDistSq || Math.abs(dy) > 160.0) {
+            if (!isBoxInShadowVolume(
+                    (secX * 16.0 + SECTION_HALF) - camX,
+                    (secY * 16.0 + SECTION_HALF) - camY,
+                    (secZ * 16.0 + SECTION_HALF) - camZ,
+                    secEr, secEu, secEf, limitXY, limitZ)) {
                 continue;
             }
 
             long pData = storage.getDataPointer(sectionIdx);
             int mask = SectionRenderDataUnsafe.getSliceMask(pData) & ModelQuadFacing.ALL;
-            if (mask == 0) {
+            if (mask == 0 || SectionRenderDataUnsafe.isLocalIndex(pData)) {
                 continue;
             }
 
+            long totalVertices = 0L;
             for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
-                if ((mask & (1 << facing)) == 0) {
-                    continue;
-                }
-                int count = (int) SectionRenderDataUnsafe.getElementCount(pData, facing);
-                if (count <= 0) {
-                    continue;
-                }
-                int baseVertex = (int) SectionRenderDataUnsafe.getVertexOffset(pData, facing);
-                MemoryUtil.memPutInt(pBaseVert + ((long) size << 2), baseVertex);
-                MemoryUtil.memPutInt(pElemCount + ((long) size << 2), count);
-                MemoryUtil.memPutAddress(pElemPtr + ((long) size << Pointer.POINTER_SHIFT), 0L);
-                size++;
+                totalVertices += SectionRenderDataUnsafe.getVertexCount(pData, facing);
             }
+            int elementCount = (int) ((totalVertices >>> 2) * 6L);
+            if (elementCount <= 0) {
+                continue;
+            }
+            if (elementCount > maxElementCount) {
+                maxElementCount = elementCount;
+            }
+
+            int baseVertex = (int) SectionRenderDataUnsafe.getBaseVertex(pData);
+            long elementPointer = SectionRenderDataUnsafe.getBaseElement(pData) << 2;
+            MemoryUtil.memPutInt(pBaseVert + ((long) size << 2), baseVertex);
+            MemoryUtil.memPutInt(pElemCount + ((long) size << 2), elementCount);
+            MemoryUtil.memPutAddress(pElemPtr + ((long) size << Pointer.POINTER_SHIFT), elementPointer);
+            size++;
         }
 
         batch.size = size;
+        return maxElementCount;
     }
 
-    private static boolean isRegionWithinRange(RenderRegion region, double camX, double camY, double camZ, double maxDistSq) {
-        double minX = region.getOriginX();
-        double minZ = region.getOriginZ();
-        double maxX = minX + (RenderRegion.REGION_WIDTH * 16.0);
-        double maxZ = minZ + (RenderRegion.REGION_LENGTH * 16.0);
+    /**
+     * Exact separating-axis test of a camera-relative axis-aligned box against the
+     * snapped light-space orthographic shadow volume.
+     */
+    private static boolean isBoxInShadowVolume(
+            double relCx,
+            double relCy,
+            double relCz,
+            double er,
+            double eu,
+            double ef,
+            double limitXY,
+            double limitZ
+    ) {
+        double lr = relCx * TMP_RIGHT.x + relCy * TMP_RIGHT.y + relCz * TMP_RIGHT.z + shadowFracR;
+        if (lr + er < -limitXY || lr - er > limitXY) {
+            return false;
+        }
+        double lu = relCx * TMP_UP.x + relCy * TMP_UP.y + relCz * TMP_UP.z + shadowFracU;
+        if (lu + eu < -limitXY || lu - eu > limitXY) {
+            return false;
+        }
+        double lf = relCx * TMP_FORWARD.x + relCy * TMP_FORWARD.y + relCz * TMP_FORWARD.z + shadowFracF;
+        return !(lf + ef < -limitZ || lf - ef > limitZ);
+    }
 
-        double cx = Math.max(minX, Math.min(camX, maxX));
-        double cz = Math.max(minZ, Math.min(camZ, maxZ));
-        double dx = cx - camX;
-        double dz = cz - camZ;
-        return (dx * dx + dz * dz) <= maxDistSq;
+    private static float cameraFractional(double coord, int intCoord) {
+        float frac = (float) (coord - intCoord);
+        float modifier = Math.copySign(128.0f, frac);
+        return (frac + modifier) - modifier;
     }
 
     private static float getCameraTranslation(int chunkBlockOrigin, int camInt, float camFrac) {
@@ -379,71 +493,97 @@ public final class ShadowPassManager {
         double camU = camX * TMP_UP.x + camY * TMP_UP.y + camZ * TMP_UP.z;
         double camF = camX * TMP_FORWARD.x + camY * TMP_FORWARD.y + camZ * TMP_FORWARD.z;
 
-        double fracR = camR - Math.floor(camR / texelSize) * texelSize;
-        double fracU = camU - Math.floor(camU / texelSize) * texelSize;
-        double fracF = camF - Math.floor(camF / texelSize) * texelSize;
+        shadowFracR = camR - Math.floor(camR / texelSize) * texelSize;
+        shadowFracU = camU - Math.floor(camU / texelSize) * texelSize;
+        shadowFracF = camF - Math.floor(camF / texelSize) * texelSize;
 
         SHADOW_VIEW.set(
                 (float) TMP_RIGHT.x, (float) TMP_UP.x, (float) TMP_FORWARD.x, 0.0f,
                 (float) TMP_RIGHT.y, (float) TMP_UP.y, (float) TMP_FORWARD.y, 0.0f,
                 (float) TMP_RIGHT.z, (float) TMP_UP.z, (float) TMP_FORWARD.z, 0.0f,
-                (float) fracR,       (float) fracU,    (float) fracF,         1.0f
+                (float) shadowFracR, (float) shadowFracU, (float) shadowFracF, 1.0f
         );
 
-        float depthRange = Math.max(shadowDistance * 2.5f, 160.0f);
+        shadowDepthRange = Math.max(shadowDistance * 2.5f, 160.0f);
         SHADOW_PROJECTION.identity().ortho(
                 -shadowDistance, shadowDistance,
                 -shadowDistance, shadowDistance,
-                -depthRange, depthRange
+                -shadowDepthRange, shadowDepthRange
         );
 
         SHADOW_PROJECTION.mul(SHADOW_VIEW, out);
     }
 
-    private static float[] computeTexCoordShrink() {
+    private static void computeTexCoordShrink() {
         TextureAtlasAccessor atlas = (TextureAtlasAccessor) MinecraftClient.getInstance()
                 .getTextureManager()
                 .getTexture(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE);
         double subTexel = 1 << GLRenderDevice.INSTANCE.getSubTexelPrecisionBits();
-        float sx = (float) (TEXTURE_SHRINK_BASE - (1.0 / atlas.getWidth() / subTexel));
-        float sy = (float) (TEXTURE_SHRINK_BASE - (1.0 / atlas.getHeight() / subTexel));
-        return new float[]{sx, sy};
+        TEX_SHRINK[0] = (float) (TEXTURE_SHRINK_BASE - (1.0 / atlas.sodium$getWidth() / subTexel));
+        TEX_SHRINK[1] = (float) (TEXTURE_SHRINK_BASE - (1.0 / atlas.sodium$getHeight() / subTexel));
     }
 
     private static boolean ensureResources() {
         if (drawBatch == null) {
-            drawBatch = new MultiDrawBatch(ModelQuadFacing.COUNT * RenderRegion.REGION_SIZE + 1);
+            drawBatch = new MultiDrawBatch(RenderRegion.REGION_SIZE);
         }
-        if (shadowProgram != null) {
+        if (shadowSolidProgram != null && shadowCutoutProgram != null) {
             return true;
         }
         try {
             ShaderConstants.Builder constantsBuilder = ShaderConstants.builder();
             constantsBuilder.add("USE_VERTEX_COMPRESSION");
+            constantsBuilder.add("MAX_TEXTURE_LOD_BIAS", String.valueOf(RenderDevice.INSTANCE.getMaxTextureLodBias()));
             ShaderConstants constants = constantsBuilder.build();
-            GlShader vert = ShaderLoader.loadShader(
-                    ShaderType.VERTEX, Identifier.of(SolaceClient.MOD_ID, "shadow/shadow.vsh"), constants);
-            GlShader frag = ShaderLoader.loadShader(
-                    ShaderType.FRAGMENT, Identifier.of(SolaceClient.MOD_ID, "shadow/shadow.fsh"), constants);
-            try {
-                shadowProgram = GlProgram.builder(Identifier.of(SolaceClient.MOD_ID, "shadow"))
-                        .attachShader(vert)
-                        .attachShader(frag)
-                        .bindAttribute("a_Position", 0)
-                        .bindAttribute("a_Color", 1)
-                        .bindAttribute("a_TexCoord", 2)
-                        .bindAttribute("a_LightAndData", 3)
-                        .bindFragmentData("fragColor", 0)
-                        .link(ShadowShaderInterface::new);
-            } finally {
-                vert.delete();
-                frag.delete();
+            if (shadowSolidProgram == null) {
+                shadowSolidProgram = compileShadowProgram(
+                        "shadow_solid", "shadow/shadow_solid.vsh", "shadow/shadow_solid.fsh", constants);
+            }
+            if (shadowCutoutProgram == null) {
+                shadowCutoutProgram = compileShadowProgram(
+                        "shadow", "shadow/shadow.vsh", "shadow/shadow.fsh", constants);
             }
             return true;
         } catch (Throwable t) {
             SolaceClient.LOGGER.error("Failed to compile Solace shadow shader", t);
+            if (shadowSolidProgram != null) {
+                shadowSolidProgram.delete();
+                shadowSolidProgram = null;
+            }
+            if (shadowCutoutProgram != null) {
+                shadowCutoutProgram.delete();
+                shadowCutoutProgram = null;
+            }
             shaderCompileFailed = true;
             return false;
+        }
+    }
+
+    private static GlProgram<ShadowShaderInterface> compileShadowProgram(
+            String name, String vertPath, String fragPath, ShaderConstants constants
+    ) {
+        GlShader vert = null;
+        GlShader frag = null;
+        try {
+            vert = ShaderLoader.loadShader(
+                    ShaderType.VERTEX, Identifier.of(SolaceClient.MOD_ID, vertPath), constants);
+            frag = ShaderLoader.loadShader(
+                    ShaderType.FRAGMENT, Identifier.of(SolaceClient.MOD_ID, fragPath), constants);
+            return GlProgram.builder(Identifier.of(SolaceClient.MOD_ID, name))
+                    .attachShader(vert)
+                    .attachShader(frag)
+                    .bindAttribute("a_Position", 0)
+                    .bindAttribute("a_Color", 1)
+                    .bindAttribute("a_TexCoord", 2)
+                    .bindAttribute("a_LightAndData", 3)
+                    .link(ShadowShaderInterface::new);
+        } finally {
+            if (vert != null) {
+                vert.delete();
+            }
+            if (frag != null) {
+                frag.delete();
+            }
         }
     }
 
@@ -455,44 +595,46 @@ public final class ShadowPassManager {
             return;
         }
 
-        int prevFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        int prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-
-        shadowDepthTex = GL11.glGenTextures();
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, shadowDepthTex);
-        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL14.GL_DEPTH_COMPONENT24,
-                resolution, resolution, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, (ByteBuffer) null);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL13.GL_CLAMP_TO_BORDER);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL13.GL_CLAMP_TO_BORDER);
-        GL11.glTexParameterfv(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BORDER_COLOR, BORDER_WHITE);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL30.GL_COMPARE_REF_TO_TEXTURE);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_FUNC, GL11.GL_LEQUAL);
+        int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
 
-        shadowFbo = GL30.glGenFramebuffers();
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, shadowFbo);
-        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT,
-                GL11.GL_TEXTURE_2D, shadowDepthTex, 0);
-        GL11.glDrawBuffer(GL11.GL_NONE);
-        GL11.glReadBuffer(GL11.GL_NONE);
+        try {
+            shadowDepthTex = GL11.glGenTextures();
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, shadowDepthTex);
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL14.GL_DEPTH_COMPONENT24,
+                    resolution, resolution, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, (ByteBuffer) null);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL13.GL_CLAMP_TO_BORDER);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL13.GL_CLAMP_TO_BORDER);
+            GL11.glTexParameterfv(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BORDER_COLOR, BORDER_WHITE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL30.GL_COMPARE_REF_TO_TEXTURE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_FUNC, GL11.GL_LEQUAL);
 
-        int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
-        if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
-            SolaceClient.LOGGER.error("Solace shadow framebuffer incomplete (status 0x{})", Integer.toHexString(status));
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
+            shadowFbo = GL30.glGenFramebuffers();
+            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, shadowFbo);
+            GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT,
+                    GL11.GL_TEXTURE_2D, shadowDepthTex, 0);
+            GL11.glDrawBuffer(GL11.GL_NONE);
+            GL11.glReadBuffer(GL11.GL_NONE);
+
+            int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
+            if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                SolaceClient.LOGGER.error("Solace shadow framebuffer incomplete (status 0x{})", Integer.toHexString(status));
+                deleteFramebuffer();
+                return;
+            }
+
+            currentResolution = resolution;
+        } finally {
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
             GL13.glActiveTexture(prevActiveTex);
-            deleteFramebuffer();
-            return;
         }
-
-        currentResolution = resolution;
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
-        GL13.glActiveTexture(prevActiveTex);
     }
 
     private static int ensureDummyDepthTexture() {
@@ -500,30 +642,32 @@ public final class ShadowPassManager {
             return dummyDepthTex;
         }
         int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
-        int prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-
-        dummyDepthTex = GL11.glGenTextures();
         GL13.glActiveTexture(GL13.GL_TEXTURE0);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, dummyDepthTex);
-        FloatBuffer data = MemoryUtil.memAllocFloat(1);
-        try {
-            data.put(1.0f).flip();
-            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL14.GL_DEPTH_COMPONENT24,
-                    1, 1, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, data);
-        } finally {
-            MemoryUtil.memFree(data);
-        }
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL13.GL_CLAMP_TO_BORDER);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL13.GL_CLAMP_TO_BORDER);
-        GL11.glTexParameterfv(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BORDER_COLOR, BORDER_WHITE);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL30.GL_COMPARE_REF_TO_TEXTURE);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_FUNC, GL11.GL_LEQUAL);
+        int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
 
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
-        GL13.glActiveTexture(prevActiveTex);
-        return dummyDepthTex;
+        try {
+            dummyDepthTex = GL11.glGenTextures();
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, dummyDepthTex);
+            FloatBuffer data = MemoryUtil.memAllocFloat(1);
+            try {
+                data.put(1.0f).flip();
+                GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL14.GL_DEPTH_COMPONENT24,
+                        1, 1, 0, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, data);
+            } finally {
+                MemoryUtil.memFree(data);
+            }
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL13.GL_CLAMP_TO_BORDER);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL13.GL_CLAMP_TO_BORDER);
+            GL11.glTexParameterfv(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BORDER_COLOR, BORDER_WHITE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL30.GL_COMPARE_REF_TO_TEXTURE);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_FUNC, GL11.GL_LEQUAL);
+            return dummyDepthTex;
+        } finally {
+            GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0);
+            GL13.glActiveTexture(prevActiveTex);
+        }
     }
 
     private static void deleteFramebuffer() {
@@ -544,9 +688,13 @@ public final class ShadowPassManager {
             GL11.glDeleteTextures(dummyDepthTex);
             dummyDepthTex = 0;
         }
-        if (shadowProgram != null) {
-            shadowProgram.delete();
-            shadowProgram = null;
+        if (shadowSolidProgram != null) {
+            shadowSolidProgram.delete();
+            shadowSolidProgram = null;
+        }
+        if (shadowCutoutProgram != null) {
+            shadowCutoutProgram.delete();
+            shadowCutoutProgram = null;
         }
         if (drawBatch != null) {
             drawBatch.delete();

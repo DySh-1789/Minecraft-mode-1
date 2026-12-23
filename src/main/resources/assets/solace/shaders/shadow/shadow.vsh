@@ -5,7 +5,8 @@
 #import <solace:include/solace_common.glsl>
 
 out vec2 v_TexCoord;
-out float v_AlphaCutoff;
+out float v_VertexAlpha;
+flat out uint v_Material;
 
 uniform mat4 u_ShadowMatrix;
 uniform vec3 u_RegionOffset;
@@ -41,5 +42,6 @@ void main() {
 
     gl_Position = u_ShadowMatrix * vec4(position, 1.0);
     v_TexCoord = (_vert_tex_diffuse_coord_bias * u_TexCoordShrink) + _vert_tex_diffuse_coord;
-    v_AlphaCutoff = _material_alpha_cutoff(_material_params);
+    v_VertexAlpha = _vert_color.a;
+    v_Material = _material_params;
 }

@@ -15,5 +15,5 @@ public interface DefaultChunkRendererAccessor {
     SharedQuadIndexBuffer solace$getSharedIndexBuffer();
 
     @Invoker("prepareTessellation")
-    GlTessellation solace$prepareTessellation(CommandList commandList, RenderRegion region);
+    GlTessellation solace$prepareTessellation(CommandList commandList, RenderRegion.DeviceResources resources);
 }

@@ -1,10 +1,22 @@
 {
-  "solace.options.page": "Solace",
+  "solace.page.general": "General",
+  "solace.page.effects": "Effects",
+  "solace.group.shadows": "Shadows",
+  "solace.group.lighting": "Lighting",
+  "solace.group.world": "World & Water",
+  "solace.group.post": "Post-Processing",
   "solace.format.blocks": "%s blocks",
 
   "solace.option.enabled": "Solace Shaders",
-  "solace.option.enabled.tooltip": "Enable or disable Solace's built-in lighting, shadows, waving foliage, and wet surfaces.",
+  "solace.option.enabled.tooltip": "Enable or disable Solace's built-in lighting, shadows, water, sky, and post-processing.",
   "solace.option.enabled.iris_warning": "Automatically disabled because Iris is installed. Remove Iris to use Solace shaders.",
+
+  "solace.option.preset": "Quality Preset",
+  "solace.option.preset.tooltip": "Balanced is tuned for integrated GPUs. High enables 2048px shadows and Godrays. Low disables post-processing.",
+  "solace.option.preset.low": "Low",
+  "solace.option.preset.balanced": "Balanced",
+  "solace.option.preset.high": "High",
+  "solace.option.preset.custom": "Custom",
 
   "solace.option.tone_mapping": "Tone Mapping",
   "solace.option.tone_mapping.tooltip": "ACES applies cinematic contrast and warm-cool balance. Vanilla keeps standard brightness response.",
@@ -38,6 +50,18 @@
   "solace.option.saturation": "Saturation",
   "solace.option.saturation.tooltip": "Adjusts overall color vibrancy after tone mapping.",
 
+  "solace.option.enhanced_water": "Enhanced Water",
+  "solace.option.enhanced_water.tooltip": "Adds animated waves, procedural normal ripples, Fresnel sky reflections, and sun/moon specular highlights.",
+
+  "solace.option.water_wave_strength": "Wave Strength",
+  "solace.option.water_wave_strength.tooltip": "Amplitude of animated water waves and surface ripples.",
+
+  "solace.option.custom_sky": "Procedural Sky",
+  "solace.option.custom_sky.tooltip": "Replaces vanilla sky with smooth atmospheric gradients, glowing round sun/moon discs, stars, and Nether/End skies.",
+
+  "solace.option.clouds_enabled": "2D Soft Clouds",
+  "solace.option.clouds_enabled.tooltip": "Renders lightweight layered FBM clouds in the Overworld sky (replaces blocky vanilla clouds).",
+
   "solace.option.waving_foliage": "Waving Foliage",
   "solace.option.waving_foliage.tooltip": "Animates leaves, vines, grass, flowers, and crops gently in the wind.",
 
@@ -48,5 +72,20 @@
   "solace.option.wet_surfaces.tooltip": "Darkens sky-exposed blocks and adds subtle specular reflections and puddles during rain.",
 
   "solace.option.wetness_strength": "Wetness Strength",
-  "solace.option.wetness_strength.tooltip": "Intensity of rain darkening and reflective wet highlights."
+  "solace.option.wetness_strength.tooltip": "Intensity of rain darkening and reflective wet highlights.",
+
+  "solace.option.bloom_enabled": "Bloom",
+  "solace.option.bloom_enabled.tooltip": "Adds a soft 2-level half/quarter-res glow around torches, lava, bright lights, and the sun.",
+
+  "solace.option.bloom_strength": "Bloom Strength",
+  "solace.option.bloom_strength.tooltip": "Intensity of the bloom halo around bright sources.",
+
+  "solace.option.godrays_enabled": "Godrays",
+  "solace.option.godrays_enabled.tooltip": "Screen-space radial sun/moon light shafts occluded by trees, mountains, and structures (enabled in High preset).",
+
+  "solace.option.godrays_strength": "Godrays Strength",
+  "solace.option.godrays_strength.tooltip": "Intensity of sun/moon light shafts.",
+
+  "solace.option.fxaa_enabled": "FXAA",
+  "solace.option.fxaa_enabled.tooltip": "Lightweight FXAA 3.11 edge anti-aliasing over the rendered world."
 }

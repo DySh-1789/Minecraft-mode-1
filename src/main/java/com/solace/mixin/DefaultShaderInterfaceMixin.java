@@ -26,10 +26,12 @@ public abstract class DefaultShaderInterfaceMixin {
     @Unique private GlUniformInt solace$uShadowMap;
     @Unique private GlUniformInt solace$uDimension;
     @Unique private GlUniformMatrix4f solace$uShadowMatrix;
+    @Unique private GlUniformFloat3v solace$uSunDir;
     @Unique private GlUniformFloat3v solace$uLightDir;
     @Unique private GlUniformFloat3v solace$uLightColor;
     @Unique private GlUniformFloat3v solace$uAmbientColor;
     @Unique private GlUniformFloat3v solace$uCameraMod;
+    @Unique private GlUniformFloat solace$uCameraY;
 
     @Unique private GlUniformFloat solace$uTime;
     @Unique private GlUniformFloat solace$uRainStrength;
@@ -49,15 +51,24 @@ public abstract class DefaultShaderInterfaceMixin {
     @Unique private GlUniformFloat solace$uWaveStrength;
     @Unique private GlUniformFloat solace$uWetnessStrength;
 
+    @Unique private GlUniformInt solace$uEnhancedWater;
+    @Unique private GlUniformFloat solace$uWaterWaveStrength;
+    @Unique private GlUniformInt solace$uCustomSky;
+    @Unique private GlUniformInt solace$uCloudsEnabled;
+    @Unique private GlUniformInt solace$uUseSkyFog;
+    @Unique private boolean solace$shadowBound;
+
     @Inject(method = "<init>", at = @At("TAIL"))
     private void solace$bindUniforms(ShaderBindingContext context, ChunkShaderOptions options, CallbackInfo ci) {
         this.solace$uShadowMap = context.bindUniformOptional("u_SolaceShadowMap", GlUniformInt::new);
         this.solace$uDimension = context.bindUniformOptional("u_SolaceDimension", GlUniformInt::new);
         this.solace$uShadowMatrix = context.bindUniformOptional("u_SolaceShadowMatrix", GlUniformMatrix4f::new);
+        this.solace$uSunDir = context.bindUniformOptional("u_SolaceSunDir", GlUniformFloat3v::new);
         this.solace$uLightDir = context.bindUniformOptional("u_SolaceLightDir", GlUniformFloat3v::new);
         this.solace$uLightColor = context.bindUniformOptional("u_SolaceLightColor", GlUniformFloat3v::new);
         this.solace$uAmbientColor = context.bindUniformOptional("u_SolaceAmbientColor", GlUniformFloat3v::new);
         this.solace$uCameraMod = context.bindUniformOptional("u_SolaceCameraMod", GlUniformFloat3v::new);
+        this.solace$uCameraY = context.bindUniformOptional("u_SolaceCameraY", GlUniformFloat::new);
 
         this.solace$uTime = context.bindUniformOptional("u_SolaceTime", GlUniformFloat::new);
         this.solace$uRainStrength = context.bindUniformOptional("u_SolaceRainStrength", GlUniformFloat::new);
@@ -76,11 +87,18 @@ public abstract class DefaultShaderInterfaceMixin {
         this.solace$uSaturation = context.bindUniformOptional("u_SolaceSaturation", GlUniformFloat::new);
         this.solace$uWaveStrength = context.bindUniformOptional("u_SolaceWaveStrength", GlUniformFloat::new);
         this.solace$uWetnessStrength = context.bindUniformOptional("u_SolaceWetnessStrength", GlUniformFloat::new);
+
+        this.solace$uEnhancedWater = context.bindUniformOptional("u_SolaceEnhancedWater", GlUniformInt::new);
+        this.solace$uWaterWaveStrength = context.bindUniformOptional("u_SolaceWaterWaveStrength", GlUniformFloat::new);
+        this.solace$uCustomSky = context.bindUniformOptional("u_SolaceCustomSky", GlUniformInt::new);
+        this.solace$uCloudsEnabled = context.bindUniformOptional("u_SolaceCloudsEnabled", GlUniformInt::new);
+        this.solace$uUseSkyFog = context.bindUniformOptional("u_SolaceUseSkyFog", GlUniformInt::new);
     }
 
     @Inject(method = "setupState", at = @At("TAIL"))
     private void solace$uploadUniforms(CallbackInfo ci) {
         if (!SolaceRuntime.isActive()) {
+            this.solace$shadowBound = false;
             return;
         }
 
@@ -91,14 +109,19 @@ public abstract class DefaultShaderInterfaceMixin {
             GlStateManager._bindTexture(ShadowPassManager.getBoundShadowTextureId());
             this.solace$uShadowMap.setInt(SHADOW_TEX_UNIT);
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            this.solace$shadowBound = true;
+        } else {
+            this.solace$shadowBound = false;
         }
 
         if (this.solace$uDimension != null) this.solace$uDimension.setInt(s.dimensionType);
         if (this.solace$uShadowMatrix != null) this.solace$uShadowMatrix.set(s.shadowMatrix);
+        if (this.solace$uSunDir != null) this.solace$uSunDir.set(s.sunDir[0], s.sunDir[1], s.sunDir[2]);
         if (this.solace$uLightDir != null) this.solace$uLightDir.set(s.lightDir[0], s.lightDir[1], s.lightDir[2]);
         if (this.solace$uLightColor != null) this.solace$uLightColor.set(s.lightColor[0], s.lightColor[1], s.lightColor[2]);
         if (this.solace$uAmbientColor != null) this.solace$uAmbientColor.set(s.ambientColor[0], s.ambientColor[1], s.ambientColor[2]);
         if (this.solace$uCameraMod != null) this.solace$uCameraMod.set(s.cameraMod[0], s.cameraMod[1], s.cameraMod[2]);
+        if (this.solace$uCameraY != null) this.solace$uCameraY.setFloat((float) s.cameraY);
 
         if (this.solace$uTime != null) this.solace$uTime.setFloat(s.timeSeconds);
         if (this.solace$uRainStrength != null) this.solace$uRainStrength.setFloat(s.rainStrength);
@@ -117,14 +140,21 @@ public abstract class DefaultShaderInterfaceMixin {
         if (this.solace$uSaturation != null) this.solace$uSaturation.setFloat(s.saturation);
         if (this.solace$uWaveStrength != null) this.solace$uWaveStrength.setFloat(s.waveStrength);
         if (this.solace$uWetnessStrength != null) this.solace$uWetnessStrength.setFloat(s.wetnessStrength);
+
+        if (this.solace$uEnhancedWater != null) this.solace$uEnhancedWater.setInt(s.enhancedWater);
+        if (this.solace$uWaterWaveStrength != null) this.solace$uWaterWaveStrength.setFloat(s.waterWaveStrength);
+        if (this.solace$uCustomSky != null) this.solace$uCustomSky.setInt(s.customSky);
+        if (this.solace$uCloudsEnabled != null) this.solace$uCloudsEnabled.setInt(s.cloudsEnabled);
+        if (this.solace$uUseSkyFog != null) this.solace$uUseSkyFog.setInt(s.useSkyFog);
     }
 
     @Inject(method = "resetState", at = @At("TAIL"))
     private void solace$resetShadowBinding(CallbackInfo ci) {
-        if (this.solace$uShadowMap != null) {
+        if (this.solace$shadowBound) {
             GlStateManager._activeTexture(GL13.GL_TEXTURE0 + SHADOW_TEX_UNIT);
             GlStateManager._bindTexture(0);
             GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            this.solace$shadowBound = false;
         }
     }
 }

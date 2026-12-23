@@ -3,9 +3,15 @@ package com.solace;
 import com.solace.config.ConfigManager;
 import com.solace.config.SolaceConfig;
 import com.solace.render.SolaceUniformState;
+import net.minecraft.block.enums.CameraSubmersionType;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.render.Camera;
 import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.registry.RegistryKey;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 import org.joml.Vector3f;
 
@@ -21,7 +27,7 @@ public final class SolaceRuntime {
     private static final float[] NIGHT_AMBIENT = {0.20f, 0.26f, 0.42f};
     private static final float[] RAIN_AMBIENT = {0.38f, 0.43f, 0.52f};
 
-    private static boolean irisDetected = false;
+    private static volatile boolean irisDetected = false;
     private static final SolaceUniformState UNIFORMS = new SolaceUniformState();
     private static final Vector3f SHADOW_LIGHT_DIR = new Vector3f(0.0f, 1.0f, 0.0f);
 
@@ -48,6 +54,38 @@ public final class SolaceRuntime {
         return SHADOW_LIGHT_DIR;
     }
 
+    public static boolean hasBlindnessOrDarkness(Camera camera) {
+        if (camera == null) {
+            return false;
+        }
+        Entity entity = camera.getFocusedEntity();
+        return entity instanceof LivingEntity living
+                && (living.hasStatusEffect(StatusEffects.BLINDNESS)
+                || living.hasStatusEffect(StatusEffects.DARKNESS));
+    }
+
+    private static void resetNonOverworldState(SolaceUniformState u, int dimensionType) {
+        u.dimensionType = dimensionType;
+        u.shadowEnabled = 0;
+        u.shadowVisibility = 0.0f;
+        u.rainStrength = 0.0f;
+        u.useSkyFog = 0;
+        u.dayFactor = 1.0f;
+        u.sunDir[0] = 0.0f;
+        u.sunDir[1] = 1.0f;
+        u.sunDir[2] = 0.0f;
+        u.lightDir[0] = 0.0f;
+        u.lightDir[1] = 1.0f;
+        u.lightDir[2] = 0.0f;
+        SHADOW_LIGHT_DIR.set(0.0f, 1.0f, 0.0f);
+        u.lightColor[0] = 1.0f;
+        u.lightColor[1] = 1.0f;
+        u.lightColor[2] = 1.0f;
+        u.ambientColor[0] = 0.5f;
+        u.ambientColor[1] = 0.5f;
+        u.ambientColor[2] = 0.5f;
+    }
+
     public static void updateFrame(ClientWorld world, double camX, double camY, double camZ) {
         SolaceConfig cfg = ConfigManager.get();
         SolaceUniformState u = UNIFORMS;
@@ -56,6 +94,7 @@ public final class SolaceRuntime {
         u.cameraMod[0] = (float) floorMod64(camX);
         u.cameraMod[1] = (float) floorMod64(camY);
         u.cameraMod[2] = (float) floorMod64(camZ);
+        u.cameraY = camY;
 
         u.toneMappingMode = cfg.toneMapping.shaderMode;
         u.sunWarmth = cfg.sunWarmth / 100.0f;
@@ -68,38 +107,47 @@ public final class SolaceRuntime {
         u.shadowStrength = cfg.shadowStrength / 100.0f;
         u.shadowMapSize = Math.max(1.0f, (float) cfg.shadowQuality.resolution);
 
+        u.enhancedWater = cfg.enhancedWater ? 1 : 0;
+        u.waterWaveStrength = cfg.waterWaveStrength / 100.0f;
+        u.customSky = cfg.customSky ? 1 : 0;
+        u.cloudsEnabled = cfg.cloudsEnabled ? 1 : 0;
+
+        u.bloomEnabled = cfg.bloomEnabled ? 1 : 0;
+        u.bloomStrength = cfg.bloomStrength / 100.0f;
+        u.godraysEnabled = cfg.godraysEnabled ? 1 : 0;
+        u.godraysStrength = cfg.godraysStrength / 100.0f;
+        u.fxaaEnabled = cfg.fxaaEnabled ? 1 : 0;
+
         if (world == null) {
-            u.dimensionType = 0;
-            u.shadowEnabled = 0;
-            u.rainStrength = 0.0f;
-            u.shadowVisibility = 0.0f;
+            resetNonOverworldState(u, 0);
             return;
         }
 
         RegistryKey<World> key = world.getRegistryKey();
         if (key.equals(World.NETHER)) {
-            u.dimensionType = 1;
-            u.shadowEnabled = 0;
-            u.shadowVisibility = 0.0f;
-            u.rainStrength = 0.0f;
+            resetNonOverworldState(u, 1);
             return;
         } else if (key.equals(World.END)) {
-            u.dimensionType = 2;
-            u.shadowEnabled = 0;
-            u.shadowVisibility = 0.0f;
-            u.rainStrength = 0.0f;
+            resetNonOverworldState(u, 2);
             return;
         }
 
         u.dimensionType = 0;
         MinecraftClient mc = MinecraftClient.getInstance();
+        Camera cam = mc.gameRenderer != null ? mc.gameRenderer.getCamera() : null;
+        CameraSubmersionType submersion = cam != null ? cam.getSubmersionType() : CameraSubmersionType.NONE;
+        boolean submerged = submersion == CameraSubmersionType.WATER
+                || submersion == CameraSubmersionType.LAVA
+                || submersion == CameraSubmersionType.POWDER_SNOW;
+        boolean blindOrDark = hasBlindnessOrDarkness(cam);
+        boolean thickFog = world.getDimensionEffects().useThickFog(MathHelper.floor(camX), MathHelper.floor(camZ));
+        u.useSkyFog = (cfg.customSky && !submerged && !blindOrDark && !thickFog) ? 1 : 0;
+
         float tickDelta = mc.getRenderTickCounter().getTickDelta(false);
         float rain = clamp01(world.getRainGradient(tickDelta));
         float thunder = clamp01(world.getThunderGradient(tickDelta));
         u.rainStrength = Math.max(rain, thunder * 0.85f);
 
-        // Compute sun direction from Minecraft's sky angle (0 = noon, PI/2 = sunset, 3*PI/2 = sunrise).
-        // Slight Z tilt gives sculptural shadows even at solar noon.
         float skyAngle = world.getSkyAngleRadians(tickDelta);
         float sunX = (float) -Math.sin(skyAngle);
         float sunY = (float) Math.cos(skyAngle);
@@ -109,9 +157,12 @@ public final class SolaceRuntime {
         sunY /= sunLen;
         sunZ /= sunLen;
 
+        u.sunDir[0] = sunX;
+        u.sunDir[1] = sunY;
+        u.sunDir[2] = sunZ;
+
         u.dayFactor = smoothstep(-0.08f, 0.14f, sunY);
 
-        // Active directional caster: sun by day, moon by night.
         float lx = sunY >= 0.0f ? sunX : -sunX;
         float ly = sunY >= 0.0f ? sunY : -sunY;
         float lz = sunY >= 0.0f ? sunZ : -sunZ;
@@ -120,7 +171,6 @@ public final class SolaceRuntime {
         u.lightDir[1] = ly;
         u.lightDir[2] = lz;
 
-        // Clamp elevation slightly above horizon for the shadow camera matrix to avoid infinite stretching.
         float minElev = 0.12f;
         float sLx = lx;
         float sLy = Math.max(ly, minElev);
@@ -133,7 +183,6 @@ public final class SolaceRuntime {
         float weatherFade = 1.0f - u.rainStrength * 0.65f;
         u.shadowVisibility = horizonFade * nightWeight * weatherFade;
 
-        // Color ramps for sun/moon and cool sky ambient fill.
         float goldenFactor = 1.0f - smoothstep(0.02f, 0.42f, Math.max(0.0f, sunY));
         for (int i = 0; i < 3; i++) {
             float sunCol = mix(NOON_LIGHT[i], SUNSET_LIGHT[i], goldenFactor);

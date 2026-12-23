@@ -13,7 +13,6 @@ public final class ShadowShaderInterface {
     private final GlUniformFloat3v uniformRegionOffset;
     private final GlUniformFloat2v uniformTexCoordShrink;
     private final GlUniformInt uniformBlockTex;
-    private final GlUniformInt uniformAlphaTest;
 
     private final GlUniformFloat3v uniformCameraMod;
     private final GlUniformFloat uniformTime;
@@ -25,7 +24,6 @@ public final class ShadowShaderInterface {
         this.uniformRegionOffset = context.bindUniform("u_RegionOffset", GlUniformFloat3v::new);
         this.uniformTexCoordShrink = context.bindUniformOptional("u_TexCoordShrink", GlUniformFloat2v::new);
         this.uniformBlockTex = context.bindUniformOptional("u_BlockTex", GlUniformInt::new);
-        this.uniformAlphaTest = context.bindUniformOptional("u_AlphaTest", GlUniformInt::new);
 
         this.uniformCameraMod = context.bindUniformOptional("u_SolaceCameraMod", GlUniformFloat3v::new);
         this.uniformTime = context.bindUniformOptional("u_SolaceTime", GlUniformFloat::new);
@@ -52,12 +50,6 @@ public final class ShadowShaderInterface {
         }
         if (this.uniformWaveStrength != null) {
             this.uniformWaveStrength.setFloat(state.waveStrength);
-        }
-    }
-
-    public void setAlphaTest(boolean enabled) {
-        if (this.uniformAlphaTest != null) {
-            this.uniformAlphaTest.setInt(enabled ? 1 : 0);
         }
     }
 

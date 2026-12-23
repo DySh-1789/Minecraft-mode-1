@@ -3,7 +3,6 @@
 #import <sodium:include/fog.glsl>
 #import <sodium:include/chunk_vertex.glsl>
 #import <sodium:include/chunk_matrices.glsl>
-#import <sodium:include/chunk_material.glsl>
 #import <solace:include/solace_common.glsl>
 
 out vec4 v_Color;
@@ -11,13 +10,7 @@ out vec4 v_BaseColor;
 out vec2 v_LightCoord;
 out vec2 v_TexCoord;
 out vec3 v_WorldRelPos;
-out float v_FoliageFlag;
-out float v_EmissiveFlag;
-
-out float v_MaterialMipBias;
-#ifdef USE_FRAGMENT_DISCARD
-out float v_MaterialAlphaCutoff;
-#endif
+flat out uint v_Material;
 
 #ifdef USE_FOG
 out float v_FragDistance;
@@ -29,10 +22,13 @@ uniform vec2 u_TexCoordShrink;
 
 uniform sampler2D u_LightTex;
 
+uniform int u_SolaceDimension;
 uniform vec3 u_SolaceCameraMod;
 uniform float u_SolaceTime;
 uniform float u_SolaceRainStrength;
 uniform float u_SolaceWaveStrength;
+uniform int u_SolaceEnhancedWater;
+uniform float u_SolaceWaterWaveStrength;
 
 uvec3 _get_relative_chunk_coord(uint pos) {
     return uvec3(pos) >> uvec3(5u, 0u, 2u) & uvec3(7u, 3u, 7u);
@@ -57,6 +53,17 @@ void main() {
         u_SolaceWaveStrength
     );
 
+    if (u_SolaceEnhancedWater != 0 && u_SolaceDimension == 0) {
+        position = solaceApplyWaterWave(
+            position,
+            u_SolaceCameraMod,
+            _material_params,
+            u_SolaceTime,
+            u_SolaceWaterWaveStrength,
+            u_SolaceDimension
+        );
+    }
+
 #ifdef USE_FOG
     v_FragDistance = getFragDistance(u_FogShape, position);
 #endif
@@ -68,11 +75,5 @@ void main() {
     v_Color = _vert_color * texture(u_LightTex, _vert_tex_light_coord);
     v_TexCoord = (_vert_tex_diffuse_coord_bias * u_TexCoordShrink) + _vert_tex_diffuse_coord;
     v_WorldRelPos = position;
-    v_FoliageFlag = ((_material_params & (SOLACE_MAT_WAVING_LEAVES | SOLACE_MAT_WAVING_PLANT)) != 0u) ? 1.0 : 0.0;
-    v_EmissiveFlag = ((_material_params & SOLACE_MAT_EMISSIVE) != 0u) ? 1.0 : 0.0;
-
-    v_MaterialMipBias = _material_mip_bias(_material_params);
-#ifdef USE_FRAGMENT_DISCARD
-    v_MaterialAlphaCutoff = _material_alpha_cutoff(_material_params);
-#endif
+    v_Material = _material_params;
 }

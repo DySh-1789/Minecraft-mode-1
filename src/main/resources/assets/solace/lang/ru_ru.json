@@ -1,10 +1,22 @@
 {
-  "solace.options.page": "Solace",
+  "solace.page.general": "Основное",
+  "solace.page.effects": "Эффекты",
+  "solace.group.shadows": "Тени",
+  "solace.group.lighting": "Освещение",
+  "solace.group.world": "Мир и вода",
+  "solace.group.post": "Пост-обработка",
   "solace.format.blocks": "%s бл.",
 
   "solace.option.enabled": "Шейдеры Solace",
-  "solace.option.enabled.tooltip": "Включает или отключает встроенное освещение, тени, покачивание листвы и мокрые поверхности.",
+  "solace.option.enabled.tooltip": "Включает или отключает встроенное освещение, тени, воду, небо и пост-обработку.",
   "solace.option.enabled.iris_warning": "Автоматически отключено, так как обнаружен Iris. Удалите Iris для работы Solace.",
+
+  "solace.option.preset": "Пресет качества",
+  "solace.option.preset.tooltip": "Balanced настроен под встроенную графику. High включает тени 2048px и Godrays. Low отключает пост-обработку.",
+  "solace.option.preset.low": "Низкий",
+  "solace.option.preset.balanced": "Баланс",
+  "solace.option.preset.high": "Высокий",
+  "solace.option.preset.custom": "Свой",
 
   "solace.option.tone_mapping": "Тональная коррекция",
   "solace.option.tone_mapping.tooltip": "ACES добавляет кинематографичный контраст и тёпло-холодный баланс. Ваниль сохраняет стандартную яркость.",
@@ -38,6 +50,18 @@
   "solace.option.saturation": "Насыщенность",
   "solace.option.saturation.tooltip": "Регулирует общую насыщенность цветов после тональной коррекции.",
 
+  "solace.option.enhanced_water": "Улучшенная вода",
+  "solace.option.enhanced_water.tooltip": "Анимированные волны, процедурные нормали, Fresnel-отражения неба и блики солнца/луны.",
+
+  "solace.option.water_wave_strength": "Сила волн",
+  "solace.option.water_wave_strength.tooltip": "Амплитуда волн и ряби на поверхности воды.",
+
+  "solace.option.custom_sky": "Процедурное небо",
+  "solace.option.custom_sky.tooltip": "Заменяет ванильное небо гладким градиентом, мягкими дисками солнца/луны, звёздами и небом Незера/Энда.",
+
+  "solace.option.clouds_enabled": "Мягкие 2D-облака",
+  "solace.option.clouds_enabled.tooltip": "Рисует лёгкие слоистые FBM-облака в небе Обычного мира вместо квадратных ванильных.",
+
   "solace.option.waving_foliage": "Покачивание листвы",
   "solace.option.waving_foliage.tooltip": "Плавная анимация листвы, лоз, травы, цветов и посевов на ветру.",
 
@@ -48,5 +72,20 @@
   "solace.option.wet_surfaces.tooltip": "Затемняет открытые небу блоки и добавляет блики и лужи во время дождя.",
 
   "solace.option.wetness_strength": "Сила влажности",
-  "solace.option.wetness_strength.tooltip": "Интенсивность затемнения и зеркальных бликов от дождя."
+  "solace.option.wetness_strength.tooltip": "Интенсивность затемнения и зеркальных бликов от дождя.",
+
+  "solace.option.bloom_enabled": "Bloom",
+  "solace.option.bloom_enabled.tooltip": "Лёгкое двухуровневое свечение (half/quarter-res) вокруг факелов, лавы, ярких блоков и солнца.",
+
+  "solace.option.bloom_strength": "Сила Bloom",
+  "solace.option.bloom_strength.tooltip": "Интенсивность ореола свечения вокруг ярких источников.",
+
+  "solace.option.godrays_enabled": "Солнечные лучи",
+  "solace.option.godrays_enabled.tooltip": "Экранные лучи солнца/луны, перекрываемые деревьями, горами и постройками (вкл. в пресете Высокий).",
+
+  "solace.option.godrays_strength": "Сила лучей",
+  "solace.option.godrays_strength.tooltip": "Интенсивность солнечных и лунных лучей.",
+
+  "solace.option.fxaa_enabled": "FXAA",
+  "solace.option.fxaa_enabled.tooltip": "Лёгкое сглаживание краёв FXAA 3.11 поверх игрового мира."
 }
