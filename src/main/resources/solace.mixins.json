@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "package": "com.solace.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "DefaultChunkRendererAccessor",
+    "RenderSectionManagerAccessor",
+    "SodiumWorldRendererAccessor",
+    "ShaderLoaderMixin",
+    "DefaultShaderInterfaceMixin",
+    "BlockRendererMixin",
+    "SodiumWorldRendererMixin",
+    "SodiumOptionsGUIMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

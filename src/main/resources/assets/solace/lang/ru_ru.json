@@ -1,0 +1,52 @@
+{
+  "solace.options.page": "Solace",
+  "solace.format.blocks": "%s бл.",
+
+  "solace.option.enabled": "Шейдеры Solace",
+  "solace.option.enabled.tooltip": "Включает или отключает встроенное освещение, тени, покачивание листвы и мокрые поверхности.",
+  "solace.option.enabled.iris_warning": "Автоматически отключено, так как обнаружен Iris. Удалите Iris для работы Solace.",
+
+  "solace.option.tone_mapping": "Тональная коррекция",
+  "solace.option.tone_mapping.tooltip": "ACES добавляет кинематографичный контраст и тёпло-холодный баланс. Ваниль сохраняет стандартную яркость.",
+  "solace.option.tone_mapping.vanilla": "Ваниль",
+  "solace.option.tone_mapping.aces": "ACES",
+
+  "solace.option.shadow_quality": "Качество теней",
+  "solace.option.shadow_quality.tooltip": "Разрешение карты теней солнца/луны в Обычном мире. 1024 — баланс для встроенной графики.",
+  "solace.option.shadow_quality.off": "Выкл",
+  "solace.option.shadow_quality.low": "512",
+  "solace.option.shadow_quality.medium": "1024",
+  "solace.option.shadow_quality.high": "2048",
+
+  "solace.option.shadow_distance": "Дальность теней",
+  "solace.option.shadow_distance.tooltip": "Максимальное расстояние вокруг игрока, на котором строятся тени от солнца и луны.",
+
+  "solace.option.shadow_filter": "Фильтрация теней",
+  "solace.option.shadow_filter.tooltip": "PCF 3x3 сглаживает края теней. Быстрая использует аппаратную 1-tap выборку для слабых ПК.",
+  "solace.option.shadow_filter.fast": "Быстрая (1-tap)",
+  "solace.option.shadow_filter.pcf": "PCF 3x3",
+
+  "solace.option.shadow_strength": "Сила теней",
+  "solace.option.shadow_strength.tooltip": "Определяет контраст между освещёнными участками и тенью.",
+
+  "solace.option.sun_warmth": "Теплота солнца",
+  "solace.option.sun_warmth.tooltip": "Интенсивность тёплого солнечного света и окраски рассветов/закатов.",
+
+  "solace.option.block_light_warmth": "Свет факелов",
+  "solace.option.block_light_warmth.tooltip": "Насыщенность тёплого янтарного оттенка от факелов, фонарей, лавы и светящихся блоков.",
+
+  "solace.option.saturation": "Насыщенность",
+  "solace.option.saturation.tooltip": "Регулирует общую насыщенность цветов после тональной коррекции.",
+
+  "solace.option.waving_foliage": "Покачивание листвы",
+  "solace.option.waving_foliage.tooltip": "Плавная анимация листвы, лоз, травы, цветов и посевов на ветру.",
+
+  "solace.option.waving_strength": "Сила ветра",
+  "solace.option.waving_strength.tooltip": "Множитель амплитуды покачивания листвы и растений.",
+
+  "solace.option.wet_surfaces": "Мокрые поверхности",
+  "solace.option.wet_surfaces.tooltip": "Затемняет открытые небу блоки и добавляет блики и лужи во время дождя.",
+
+  "solace.option.wetness_strength": "Сила влажности",
+  "solace.option.wetness_strength.tooltip": "Интенсивность затемнения и зеркальных бликов от дождя."
+}

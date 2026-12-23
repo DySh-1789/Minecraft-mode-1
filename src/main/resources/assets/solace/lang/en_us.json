@@ -1,0 +1,52 @@
+{
+  "solace.options.page": "Solace",
+  "solace.format.blocks": "%s blocks",
+
+  "solace.option.enabled": "Solace Shaders",
+  "solace.option.enabled.tooltip": "Enable or disable Solace's built-in lighting, shadows, waving foliage, and wet surfaces.",
+  "solace.option.enabled.iris_warning": "Automatically disabled because Iris is installed. Remove Iris to use Solace shaders.",
+
+  "solace.option.tone_mapping": "Tone Mapping",
+  "solace.option.tone_mapping.tooltip": "ACES applies cinematic contrast and warm-cool balance. Vanilla keeps standard brightness response.",
+  "solace.option.tone_mapping.vanilla": "Vanilla",
+  "solace.option.tone_mapping.aces": "ACES",
+
+  "solace.option.shadow_quality": "Shadow Quality",
+  "solace.option.shadow_quality.tooltip": "Resolution of the sun/moon shadow map in the Overworld. 1024 is balanced for integrated GPUs.",
+  "solace.option.shadow_quality.off": "Off",
+  "solace.option.shadow_quality.low": "512",
+  "solace.option.shadow_quality.medium": "1024",
+  "solace.option.shadow_quality.high": "2048",
+
+  "solace.option.shadow_distance": "Shadow Distance",
+  "solace.option.shadow_distance.tooltip": "Maximum distance around the camera covered by real-time sun/moon shadows.",
+
+  "solace.option.shadow_filter": "Shadow Filter",
+  "solace.option.shadow_filter.tooltip": "PCF 3x3 softens shadow edges. Fast uses hardware 1-tap filtering for ultra-low-end PCs.",
+  "solace.option.shadow_filter.fast": "Fast (1-tap)",
+  "solace.option.shadow_filter.pcf": "PCF 3x3",
+
+  "solace.option.shadow_strength": "Shadow Strength",
+  "solace.option.shadow_strength.tooltip": "Controls how dark cast shadows appear relative to sunlit areas.",
+
+  "solace.option.sun_warmth": "Sun Warmth",
+  "solace.option.sun_warmth.tooltip": "Intensity of warm golden sunlight and sunrise/sunset tinting.",
+
+  "solace.option.block_light_warmth": "Block Light Warmth",
+  "solace.option.block_light_warmth.tooltip": "Intensity of warm amber coloring for torches, lanterns, lava, and glowing blocks.",
+
+  "solace.option.saturation": "Saturation",
+  "solace.option.saturation.tooltip": "Adjusts overall color vibrancy after tone mapping.",
+
+  "solace.option.waving_foliage": "Waving Foliage",
+  "solace.option.waving_foliage.tooltip": "Animates leaves, vines, grass, flowers, and crops gently in the wind.",
+
+  "solace.option.waving_strength": "Waving Strength",
+  "solace.option.waving_strength.tooltip": "Multiplier for wind sway amplitude on foliage and plants.",
+
+  "solace.option.wet_surfaces": "Wet Surfaces",
+  "solace.option.wet_surfaces.tooltip": "Darkens sky-exposed blocks and adds subtle specular reflections and puddles during rain.",
+
+  "solace.option.wetness_strength": "Wetness Strength",
+  "solace.option.wetness_strength.tooltip": "Intensity of rain darkening and reflective wet highlights."
+}

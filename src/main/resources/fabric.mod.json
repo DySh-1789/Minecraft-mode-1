@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "solace",
+  "version": "${version}",
+  "name": "Solace",
+  "description": "Performance-focused native shader mod for Sodium with sun/moon shadows, ACES tone mapping, colored block light, waving foliage, and rain wetness.",
+  "authors": [
+    "DySh-1789"
+  ],
+  "license": "Apache-2.0",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.solace.SolaceClient"
+    ]
+  },
+  "mixins": [
+    "solace.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "sodium": ">=0.6.0 <0.7.0"
+  },
+  "suggests": {}
+}
